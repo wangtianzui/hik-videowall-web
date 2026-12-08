@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>海康拼控器可视化控制台 (ISAPI + RTSP)</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #111827;
+      --panel-2: #172033;
+      --border: #243047;
+      --text: #e5edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-2: #a855f7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+    header {
+      height: 52px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 8px currentColor; }
+    .dot.online { background: var(--ok); color: var(--ok); }
+    .dot.offline { background: var(--danger); color: var(--danger); }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .toolbar { display: flex; align-items: center; gap: 8px; }
+    button, select, input { font: inherit; color: var(--text); }
+    .btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: .15s;
+    }
+    .btn:hover { border-color: var(--accent); background: #1c2942; }
+    .btn.primary { background: #0284c7; border-color: #0ea5e9; }
+    .btn.primary:hover { background: #0369a1; }
+    .btn.purple { background: rgba(168,85,247,.18); border-color: rgba(168,85,247,.5); color: #e9d5ff; }
+    .btn.purple:hover { background: rgba(168,85,247,.32); }
+    .btn.danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.45); color: #fca5a5; }
+    .btn.danger:hover { background: rgba(239,68,68,.3); }
+    .btn.sm { padding: 4px 8px; font-size: 12px; }
+    .btn.xs { padding: 2px 6px; font-size: 11px; }
+    .btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,.12); }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 280px 1fr 310px;
+      min-height: 0;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    aside.right { border-right: none; border-left: 1px solid var(--border); }
+    .panel-title {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 12px;
+      letter-spacing: .04em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .scroll { flex: 1; overflow-y: auto; padding: 10px; }
+
+    .signal-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      cursor: grab;
+      transition: .15s;
+    }
+    .signal-card.stream { border-left: 3px solid var(--accent-2); }
+    .signal-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .signal-card:active { cursor: grabbing; }
+    .signal-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+    .signal-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .signal-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      overflow: hidden;
+    }
+    .signal-url {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #94a3b8;
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-top: 3px;
+    }
+    .pill { padding: 1px 6px; border-radius: 4px; font-size: 10px; background: #0f172a; border: 1px solid var(--border); flex-shrink: 0; }
+    .pill.ok { color: #4ade80; border-color: rgba(34,197,94,.4); }
+    .pill.rtsp { color: #d8b4fe; border-color: rgba(168,85,247,.45); }
+    .pill.off { color: #94a3b8; }
+
+    /* Drop video upload zone */
+    .drop-zone {
+      border: 1.5px dashed #3b4b6b;
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 11px;
+      background: rgba(15,23,42,.55);
+      cursor: pointer;
+      transition: .15s;
+      margin-bottom: 8px;
+    }
+    .drop-zone:hover, .drop-zone.over {
+      border-color: var(--accent-2);
+      color: #f3e8ff;
+      background: rgba(168,85,247,.12);
+    }
+
+    /* Center Stage */
+    .stage-wrap {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background:
+        radial-gradient(circle at 1px 1px, rgba(148,163,184,.12) 1px, transparent 0) 0 0 / 24px 24px,
+        #070b14;
+    }
+    .stage-bar {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(17,24,39,.78);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .stage-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: hidden;
+      position: relative;
+    }
+    #wallCanvas {
+      position: relative;
+      background: #0d1526;
+      border: 2px solid #334155;
+      box-shadow: 0 20px 50px rgba(0,0,0,.6);
+      overflow: hidden;
+    }
+    #wallCanvas.drag-over {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56,189,248,.35), 0 20px 50px rgba(0,0,0,.6);
+    }
+    .output-cell {
+      position: absolute;
+      border: 1px dashed rgba(148,163,184,.35);
+      background: rgba(30,41,59,.22);
+      pointer-events: none;
+    }
+    .output-label {
+      position: absolute;
+      bottom: 6px;
+      right: 8px;
+      font-size: 11px;
+      color: rgba(148,163,184,.55);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .wall-win {
+      position: absolute;
+      border: 2px solid rgba(56,189,248,.75);
+      background: linear-gradient(145deg, rgba(14,165,233,.24), rgba(99,102,241,.22));
+      backdrop-filter: blur(2px);
+      display: flex;
+      flex-direction: column;
+      cursor: move;
+      transition: box-shadow .12s, border-color .12s;
+    }
+    .wall-win.is-stream {
+      border-color: rgba(168,85,247,.85);
+      background: linear-gradient(145deg, rgba(168,85,247,.25), rgba(56,189,248,.18));
+    }
+    .wall-win.selected {
+      border-color: #f8fafc;
+      box-shadow: 0 0 0 2px rgba(56,189,248,.65), 0 10px 26px rgba(0,0,0,.45);
+    }
+    .wall-win.drop-target {
+      border-color: #4ade80 !important;
+      background: rgba(34,197,94,.28) !important;
+      box-shadow: 0 0 0 3px rgba(34,197,94,.45);
+    }
+    .win-head {
+      height: 26px;
+      padding: 0 6px;
+      background: rgba(15,23,42,.82);
+      border-bottom: 1px solid rgba(148,163,184,.2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+    .win-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .win-actions { display: flex; gap: 3px; flex-shrink: 0; }
+    .win-btn {
+      width: 20px; height: 18px; border-radius: 4px;
+      border: 1px solid rgba(148,163,184,.25);
+      background: rgba(30,41,59,.85); color: #cbd5e1;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; padding: 0;
+    }
+    .win-btn:hover { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    .win-btn.close:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .win-body {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 6px; text-align: center; pointer-events: none; overflow: hidden;
+    }
+    .win-sig { font-size: 14px; font-weight: 700; color: #f8fafc; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+    .win-rect {
+      margin-top: 4px; font-size: 11px; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(15,23,42,.65); padding: 2px 6px; border-radius: 4px;
+    }
+
+    .handle {
+      position: absolute; width: 10px; height: 10px;
+      background: #f8fafc; border: 1.5px solid #0284c7; border-radius: 2px; z-index: 5; display: none;
+    }
+    .wall-win.selected .handle { display: block; }
+    .handle.nw { top: -5px; left: -5px; cursor: nwse-resize; }
+    .handle.ne { top: -5px; right: -5px; cursor: nesw-resize; }
+    .handle.sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+    .handle.se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+    .handle.n  { top: -5px; left: calc(50% - 5px); cursor: ns-resize; }
+    .handle.s  { bottom: -5px; left: calc(50% - 5px); cursor: ns-resize; }
+    .handle.w  { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+    .handle.e  { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+
+    #rubberBand {
+      position: absolute; border: 2px dashed var(--accent);
+      background: rgba(56,189,248,.16); pointer-events: none; display: none; z-index: 999;
+    }
+    #rubberBand .rb-label {
+      position: absolute; top: 4px; left: 6px; font-size: 11px;
+      background: rgba(15,23,42,.85); padding: 2px 6px; border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    .section h4 { margin: 0 0 10px 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; background: #0b1220; border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 8px; outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .scene-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .scene-item {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .scene-item .s-name { font-size: 12px; font-weight: 600; text-align: center; }
+    .scene-item .s-btns { display: flex; gap: 4px; justify-content: center; }
+
+    .log-box {
+      flex: 1; overflow-y: auto; padding: 8px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+      background: #080d17; user-select: text;
+    }
+    .log-line { padding: 4px 0; border-bottom: 1px solid rgba(36,48,71,.5); line-height: 1.45; word-break: break-all; }
+    .log-ok { color: #4ade80; }
+    .log-err { color: #f87171; }
+    .log-dim { color: #64748b; }
+
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(0,0,0,.6);
+      display: none; align-items: center; justify-content: center; z-index: 1000;
+    }
+    .modal-mask.show { display: flex; }
+    .modal {
+      width: 400px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px; box-shadow: 0 20px 50px rgba(0,0,0,.6);
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 15px; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #1e293b; border: 1px solid var(--accent); color: #f8fafc;
+      padding: 8px 16px; border-radius: 8px; font-size: 12px;
+      opacity: 0; pointer-events: none; transition: .2s; z-index: 2000;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="statusDot" class="dot"></span>
+      <span>海康拼控器可视化控制台</span>
+      <span id="deviceBadge" class="badge">连接中...</span>
+    </div>
+    <div class="toolbar">
+      <select id="wallSelect" class="btn" title="切换电视墙"></select>
+      <button id="snapBtn" class="btn active">磁吸对齐: 开</button>
+      <button id="refreshBtn" class="btn">刷新同步</button>
+      <button id="clearBtn" class="btn danger">一键清屏</button>
+      <button id="cfgBtn" class="btn">设备配置</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left: HDMI + RTSP / Video Sources -->
+    <aside>
+      <div class="panel-title">
+        <span>本地 HDMI 信号源</span>
+        <span id="inputCount" style="color:var(--accent)">0</span>
+      </div>
+      <div id="signalList" class="scroll" style="flex:0 0 auto;max-height:36%;border-bottom:1px solid var(--border);"></div>
+
+      <div class="panel-title">
+        <span>RTSP / 模拟流 / 本地视频</span>
+        <span id="streamCount" style="color:#d8b4fe">0</span>
+      </div>
+      <div style="padding:8px 10px;border-bottom:1px solid var(--border);">
+        <div class="btn-row" style="margin-top:0;margin-bottom:8px;">
+          <button id="addRtspBtn" class="btn xs primary">+ RTSP 地址</button>
+          <button id="simBarsBtn" class="btn xs purple">+ 模拟彩条</button>
+          <button id="simTestBtn" class="btn xs purple">+ 模拟动态</button>
+        </div>
+        <div id="videoDropZone" class="drop-zone">
+          拖入本地视频文件 (.mp4/.mov/.mkv)<br/>或点击选择，自动转为 RTSP 推流上墙
+          <input id="videoFileInput" type="file" accept=".mp4,.mov,.mkv,.ts,.avi,.flv,.webm" style="display:none" />
+        </div>
+      </div>
+      <div id="streamList" class="scroll"></div>
+    </aside>
+
+    <!-- Center: VideoWall Canvas -->
+    <section class="stage-wrap">
+      <div class="stage-bar">
+        <span id="wallMeta">画布加载中...</span>
+        <span>拖信号/视频文件到画布开窗 · 拖到窗口换源 · 空白处画框开窗</span>
+      </div>
+      <div id="stageViewport" class="stage-viewport">
+        <div id="wallCanvas">
+          <div id="rubberBand"><span class="rb-label"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Properties + Scenes + ISAPI Logs -->
+    <aside class="right">
+      <div class="section">
+        <h4>
+          <span>窗口属性</span>
+          <span id="selWinId" style="color:var(--accent);font-family:monospace;">未选中</span>
+        </h4>
+        <div id="propForm">
+          <div class="form-grid">
+            <div class="field"><label>X (px)</label><input id="propX" type="number" step="10" /></div>
+            <div class="field"><label>Y (px)</label><input id="propY" type="number" step="10" /></div>
+            <div class="field"><label>宽 Width</label><input id="propW" type="number" step="10" /></div>
+            <div class="field"><label>高 Height</label><input id="propH" type="number" step="10" /></div>
+          </div>
+          <div class="form-grid" style="margin-top:8px;">
+            <div class="field">
+              <label>绑定信号源</label>
+              <select id="propSignal"></select>
+            </div>
+            <div class="field">
+              <label>分屏模式</label>
+              <select id="propMode">
+                <option value="1">1 画面</option>
+                <option value="4">4 画面</option>
+                <option value="6">6 画面</option>
+                <option value="8">8 画面</option>
+                <option value="9">9 画面</option>
+                <option value="16">16 画面</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="applyPropBtn" class="btn primary sm">应用坐标</button>
+            <button id="fullWallBtn" class="btn sm">铺满全屏</button>
+            <button id="topBtn" class="btn sm">置顶</button>
+            <button id="bottomBtn" class="btn sm">置底</button>
+            <button id="delWinBtn" class="btn danger sm">关窗</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h4><span>场景快捷控制</span><span style="font-size:11px;font-weight:400;">保存/调用</span></h4>
+        <div id="sceneGrid" class="scene-grid"></div>
+      </div>
+
+      <div class="panel-title">
+        <span>ISAPI 实时日志</span>
+        <button id="clearLogBtn" class="btn sm" style="padding:2px 6px;">清空</button>
+      </div>
+      <div id="logBox" class="log-box"></div>
+    </aside>
+  </main>
+
+  <!-- Config Modal -->
+  <div id="cfgModal" class="modal-mask">
+    <div class="modal">
+      <h3>拼控器连接配置</h3>
+      <div class="form-grid">
+        <div class="field"><label>设备 IP</label><input id="cfgHost" /></div>
+        <div class="field"><label>HTTP 端口</label><input id="cfgPort" type="number" /></div>
+        <div class="field"><label>用户名</label><input id="cfgUser" /></div>
+        <div class="field"><label>密码</label><input id="cfgPass" type="password" /></div>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:14px;">
+        <button id="cfgCancel" class="btn">取消</button>
+        <button id="cfgSave" class="btn primary">保存并重连</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add RTSP Modal -->
+  <div id="rtspModal" class="modal-mask">
+    <div class="modal">
+      <h3>添加 RTSP 网络信号源</h3>
+      <div class="field" style="margin-bottom:10px;">
+        <label>信号名称</label>
+        <input id="rtspName" placeholder="例如：会议室相机 / 推流测试" />
+      </div>
+      <div class="field">
+        <label>RTSP 地址</label>
+        <input id="rtspUrl" placeholder="rtsp://192.0.0.100:8554/stream1" />
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:14px;">
+        <button id="rtspCancel" class="btn">取消</button>
+        <button id="rtspSave" class="btn primary">添加到信号源</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+const state = {
+  config: null,
+  localIp: '192.0.0.100',
+  device: null,
+  walls: [],
+  wall: { id: '1', name: '', outputs: [] },
+  windows: [],
+  inputs: [],
+  streams: [],
+  scenes: [],
+  selectedId: null,
+  snap: true,
+  logicalW: 7680,
+  logicalH: 1920,
+  scale: 0.1,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function addTrace(traces) {
+  if (!Array.isArray(traces)) return;
+  const box = $('logBox');
+  const now = new Date().toTimeString().slice(0, 8);
+  for (const t of traces) {
+    const div = document.createElement('div');
+    div.className = 'log-line';
+    const cls = t.ok ? 'log-ok' : 'log-err';
+    div.innerHTML = `<span class="log-dim">[${now}]</span> <b class="${cls}">${t.method} ${t.status}</b> ${t.path} <span class="log-dim">(${t.ms}ms)</span>`;
+    box.prepend(div);
+  }
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const data = await res.json();
+  if (data.trace) addTrace(data.trace);
+  return data;
+}
+
+function getWinSignalDisplay(win) {
+  const sub = win.subWindows && win.subWindows[0];
+  if (!sub) return { name: '未绑定信号', isStream: false, value: '' };
+  if (sub.signalMode === 'stream id' && sub.streamingChannelID && sub.streamingChannelID !== '0') {
+    const st = state.streams.find(s => s.id === String(sub.streamingChannelID));
+    return {
+      name: st ? `RTSP · ${st.name}` : `RTSP #${sub.streamingChannelID}`,
+      isStream: true,
+      value: `stream:${sub.streamingChannelID}`,
+    };
+  }
+  if (sub.videoInputChannelID && sub.videoInputChannelID !== '0') {
+    const inp = state.inputs.find(i => i.id === String(sub.videoInputChannelID));
+    return {
+      name: inp ? inp.name : `HDMI #${sub.videoInputChannelID}`,
+      isStream: false,
+      value: `hdmi:${sub.videoInputChannelID}`,
+    };
+  }
+  return { name: '未绑定信号', isStream: false, value: '' };
+}
+
+function computeCanvasMetrics() {
+  let maxW = 0, maxH = 0;
+  for (const o of state.wall.outputs) {
+    maxW = Math.max(maxW, o.x + o.width);
+    maxH = Math.max(maxH, o.y + o.height);
+  }
+  for (const w of state.windows) {
+    maxW = Math.max(maxW, w.x + w.width);
+    maxH = Math.max(maxH, w.y + w.height);
+  }
+  state.logicalW = maxW || 7680;
+  state.logicalH = maxH || 2160;
+
+  const vp = $('stageViewport');
+  const availW = Math.max(300, vp.clientWidth - 48);
+  const availH = Math.max(200, vp.clientHeight - 48);
+  state.scale = Math.min(availW / state.logicalW, availH / state.logicalH);
+
+  const canvas = $('wallCanvas');
+  canvas.style.width = `${Math.round(state.logicalW * state.scale)}px`;
+  canvas.style.height = `${Math.round(state.logicalH * state.scale)}px`;
+  $('wallMeta').textContent = `${state.wall.name || '电视墙'} · 画布 ${state.logicalW}×${state.logicalH} · 输出 ${state.wall.outputs.length} 路 · 窗口 ${state.windows.length} 个`;
+}
+
+function renderSignals() {
+  const list = $('signalList');
+  $('inputCount').textContent = state.inputs.length;
+  list.innerHTML = '';
+  for (const inp of state.inputs) {
+    const hasSig = inp.signalStatus && inp.signalStatus !== 'noSignal';
+    const card = document.createElement('div');
+    card.className = 'signal-card';
+    card.draggable = true;
+    card.innerHTML = `
+      <div class="signal-top">
+        <span class="signal-name">${inp.name}</span>
+        <span class="pill ${hasSig ? 'ok' : 'off'}">${hasSig ? '有信号' : '无信号'}</span>
+      </div>
+      <div class="signal-meta">
+        <span>${inp.portType} · B${inp.boardID}-P${inp.portID}</span>
+        <span>${inp.imageWidth > 0 ? `${inp.imageWidth}×${inp.imageHeight}@${inp.fps}` : `ID ${inp.id}`}</span>
+      </div>
+    `;
+    card.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/signal-id', inp.id);
+      e.dataTransfer.setData('text/signal-type', 'hdmi');
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+    list.appendChild(card);
+  }
+
+  // Render RTSP / local video streams
+  const sList = $('streamList');
+  $('streamCount').textContent = state.streams.length;
+  sList.innerHTML = '';
+  if (state.streams.length === 0) {
+    sList.innerHTML = '<div style="color:var(--muted);font-size:11px;text-align:center;padding:12px;">暂无网络流，可点击上方按钮添加或拖入视频文件</div>';
+  }
+  for (const st of state.streams) {
+    const card = document.createElement('div');
+    card.className = 'signal-card stream';
+    card.draggable = true;
+    const tag = st.local ? (st.local.alive ? '推流中' : '已停止') : 'RTSP';
+    const tagCls = st.local && st.local.alive ? 'ok' : 'rtsp';
+    card.innerHTML = `
+      <div class="signal-top">
+        <span class="signal-name" title="${st.name}">${st.name}</span>
+        <div style="display:flex;gap:4px;align-items:center;">
+          <span class="pill ${tagCls}">${tag}</span>
+          <button class="win-btn close" title="删除此流">×</button>
+        </div>
+      </div>
+      <div class="signal-url" title="${st.url}">${st.url || `通道 #${st.id}`}</div>
+    `;
+    card.querySelector('.close').onclick = async (e) => {
+      e.stopPropagation();
+      await api(`/api/streams/${st.id}`, { method: 'DELETE' });
+      toast(`已删除网络流 ${st.name}`);
+      await loadState();
+    };
+    card.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/signal-id', st.id);
+      e.dataTransfer.setData('text/signal-type', 'stream');
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+    sList.appendChild(card);
+  }
+
+  // Right dropdown
+  const sel = $('propSignal');
+  let html = '<option value="">-- 选择信号源 --</option>';
+  if (state.inputs.length) {
+    html += '<optgroup label="本地 HDMI 输入">' +
+      state.inputs.map(i => `<option value="hdmi:${i.id}">${i.name} (${i.portType})</option>`).join('') +
+      '</optgroup>';
+  }
+  if (state.streams.length) {
+    html += '<optgroup label="RTSP / 本地视频流">' +
+      state.streams.map(s => `<option value="stream:${s.id}">${s.name}</option>`).join('') +
+      '</optgroup>';
+  }
+  sel.innerHTML = html;
+}
+
+async function uploadVideoFile(file) {
+  toast(`正在上传并转推 RTSP：${file.name} ...`);
+  const res = await fetch(`/api/upload-video?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  });
+  const data = await res.json();
+  if (data.trace) addTrace(data.trace);
+  if (!data.ok) {
+    toast('视频推流失败: ' + (data.error || '未知错误'));
+    return null;
+  }
+  toast(`视频已开始推流: ${data.url}`);
+  await loadState();
+  return data.streamId;
+}
+
+function renderWall() {
+  computeCanvasMetrics();
+  const canvas = $('wallCanvas');
+  const rb = $('rubberBand');
+  canvas.innerHTML = '';
+  canvas.appendChild(rb);
+
+  for (const o of state.wall.outputs) {
+    const div = document.createElement('div');
+    div.className = 'output-cell';
+    div.style.left = `${o.x * state.scale}px`;
+    div.style.top = `${o.y * state.scale}px`;
+    div.style.width = `${o.width * state.scale}px`;
+    div.style.height = `${o.height * state.scale}px`;
+    div.innerHTML = `<span class="output-label">OUT ${o.id} (${o.width}×${o.height})</span>`;
+    canvas.appendChild(div);
+  }
+
+  state.windows.forEach((win, idx) => {
+    const sigInfo = getWinSignalDisplay(win);
+    const el = document.createElement('div');
+    el.className = 'wall-win' + (sigInfo.isStream ? ' is-stream' : '') + (win.id === state.selectedId ? ' selected' : '');
+    el.dataset.winId = win.id;
+    el.style.left = `${win.x * state.scale}px`;
+    el.style.top = `${win.y * state.scale}px`;
+    el.style.width = `${Math.max(40, win.width * state.scale)}px`;
+    el.style.height = `${Math.max(30, win.height * state.scale)}px`;
+    el.style.zIndex = String(10 + idx);
+
+    el.innerHTML = `
+      <div class="win-head">
+        <span class="win-title">窗口 #${win.id}</span>
+        <div class="win-actions">
+          <button class="win-btn" data-act="top" title="置顶">↑</button>
+          <button class="win-btn" data-act="bottom" title="置底">↓</button>
+          <button class="win-btn close" data-act="close" title="关闭窗口">×</button>
+        </div>
+      </div>
+      <div class="win-body">
+        <div class="win-sig">${sigInfo.name}</div>
+        <div class="win-rect">${win.x}, ${win.y} · ${win.width}×${win.height}</div>
+      </div>
+      <div class="handle nw" data-dir="nw"></div>
+      <div class="handle ne" data-dir="ne"></div>
+      <div class="handle sw" data-dir="sw"></div>
+      <div class="handle se" data-dir="se"></div>
+      <div class="handle n" data-dir="n"></div>
+      <div class="handle s" data-dir="s"></div>
+      <div class="handle w" data-dir="w"></div>
+      <div class="handle e" data-dir="e"></div>
+    `;
+
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add('drop-target');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+    el.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('drop-target');
+      // Case 1: dropped local video file onto existing window
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        const sid = await uploadVideoFile(e.dataTransfer.files[0]);
+        if (sid) await bindSignal(win.id, 'stream', sid);
+        return;
+      }
+      // Case 2: dropped signal card
+      const draggedSig = e.dataTransfer.getData('text/signal-id');
+      const draggedType = e.dataTransfer.getData('text/signal-type') || 'hdmi';
+      if (draggedSig) await bindSignal(win.id, draggedType, draggedSig);
+    });
+
+    el.querySelectorAll('.win-btn').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => e.stopPropagation());
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const act = btn.dataset.act;
+        if (act === 'close') await deleteWindow(win.id);
+        if (act === 'top') await zOrder(win.id, 'top');
+        if (act === 'bottom') await zOrder(win.id, 'bottom');
+      });
+    });
+
+    el.addEventListener('dblclick', async (e) => {
+      e.stopPropagation();
+      await updateWindowRect(win.id, 0, 0, state.logicalW, state.logicalH, win.windowMode);
+    });
+
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      selectWindow(win.id);
+      const dir = e.target.dataset.dir || null;
+      startDragOrResize(e, win, el, dir);
+    });
+
+    canvas.appendChild(el);
+  });
+
+  syncPropPanel();
+}
+
+function snapValue(val, targets, threshold = 80) {
+  if (!state.snap) return Math.round(val);
+  for (const t of targets) {
+    if (Math.abs(val - t) <= threshold) return t;
+  }
+  return Math.round(val);
+}
+
+function getSnapLines() {
+  const xs = new Set([0, state.logicalW]);
+  const ys = new Set([0, state.logicalH]);
+  for (const o of state.wall.outputs) {
+    xs.add(o.x); xs.add(o.x + o.width);
+    ys.add(o.y); ys.add(o.y + o.height);
+  }
+  return { xs: [...xs], ys: [...ys] };
+}
+
+function startDragOrResize(startEvent, win, el, dir) {
+  const startX = startEvent.clientX;
+  const startY = startEvent.clientY;
+  const orig = { x: win.x, y: win.y, w: win.width, h: win.height };
+  let cur = { ...orig };
+  let moved = false;
+  const { xs, ys } = getSnapLines();
+  const rectLabel = el.querySelector('.win-rect');
+
+  function onMove(ev) {
+    const dx = (ev.clientX - startX) / state.scale;
+    const dy = (ev.clientY - startY) / state.scale;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+
+    if (!dir) {
+      let nx = Math.max(0, orig.x + dx);
+      let ny = Math.max(0, orig.y + dy);
+      nx = snapValue(nx, xs);
+      ny = snapValue(ny, ys);
+      const rightSnap = snapValue(nx + orig.w, xs);
+      if (rightSnap !== Math.round(nx + orig.w)) nx = Math.max(0, rightSnap - orig.w);
+      const botSnap = snapValue(ny + orig.h, ys);
+      if (botSnap !== Math.round(ny + orig.h)) ny = Math.max(0, botSnap - orig.h);
+      cur.x = Math.round(nx);
+      cur.y = Math.round(ny);
+    } else {
+      let x = orig.x, y = orig.y, w = orig.w, h = orig.h;
+      if (dir.includes('e')) w = Math.max(64, snapValue(orig.x + orig.w + dx, xs) - orig.x);
+      if (dir.includes('s')) h = Math.max(64, snapValue(orig.y + orig.h + dy, ys) - orig.y);
+      if (dir.includes('w')) {
+        const nx = Math.max(0, Math.min(orig.x + orig.w - 64, snapValue(orig.x + dx, xs)));
+        w = orig.x + orig.w - nx;
+        x = nx;
+      }
+      if (dir.includes('n')) {
+        const ny = Math.max(0, Math.min(orig.y + orig.h - 64, snapValue(orig.y + dy, ys)));
+        h = orig.y + orig.h - ny;
+        y = ny;
+      }
+      cur = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+    }
+
+    el.style.left = `${cur.x * state.scale}px`;
+    el.style.top = `${cur.y * state.scale}px`;
+    el.style.width = `${Math.max(40, cur.w * state.scale)}px`;
+    el.style.height = `${Math.max(30, cur.h * state.scale)}px`;
+    rectLabel.textContent = `${cur.x}, ${cur.y} · ${cur.w}×${cur.h}`;
+  }
+
+  async function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    if (!moved) return;
+    await updateWindowRect(win.id, cur.x, cur.y, cur.w, cur.h, win.windowMode);
+  }
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function initCanvasInteractions() {
+  const canvas = $('wallCanvas');
+
+  canvas.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    canvas.classList.add('drag-over');
+  });
+  canvas.addEventListener('dragleave', () => canvas.classList.remove('drag-over'));
+  canvas.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    canvas.classList.remove('drag-over');
+
+    const rect = canvas.getBoundingClientRect();
+    const dropX = (e.clientX - rect.left) / state.scale;
+    const dropY = (e.clientY - rect.top) / state.scale;
+    const cell = state.wall.outputs.find(o => dropX >= o.x && dropX <= o.x + o.width && dropY >= o.y && dropY <= o.y + o.height);
+    const w = cell ? cell.width : 1920;
+    const h = cell ? Math.min(cell.height, 1080) : 1080;
+    const x = cell ? cell.x : Math.max(0, Math.round(dropX - w / 2));
+    const y = cell ? cell.y : Math.max(0, Math.round(dropY - h / 2));
+
+    // Dropped local video file directly onto wall -> upload + open window
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const sid = await uploadVideoFile(e.dataTransfer.files[0]);
+      if (sid) await openWindow({ x, y, width: w, height: h, signalType: 'stream', signalId: sid });
+      return;
+    }
+
+    const sigId = e.dataTransfer.getData('text/signal-id');
+    const sigType = e.dataTransfer.getData('text/signal-type') || 'hdmi';
+    if (sigId) await openWindow({ x, y, width: w, height: h, signalType: sigType, signalId: sigId });
+  });
+
+  // Rubberband draw to open window
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target !== canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / state.scale;
+    const sy = (e.clientY - rect.top) / state.scale;
+    const rb = $('rubberBand');
+    const lbl = rb.querySelector('.rb-label');
+    let bx = sx, by = sy, bw = 0, bh = 0;
+
+    function onMove(ev) {
+      const cx = Math.max(0, Math.min(state.logicalW, (ev.clientX - rect.left) / state.scale));
+      const cy = Math.max(0, Math.min(state.logicalH, (ev.clientY - rect.top) / state.scale));
+      bx = Math.round(Math.min(sx, cx));
+      by = Math.round(Math.min(sy, cy));
+      bw = Math.round(Math.abs(cx - sx));
+      bh = Math.round(Math.abs(cy - sy));
+      rb.style.display = 'block';
+      rb.style.left = `${bx * state.scale}px`;
+      rb.style.top = `${by * state.scale}px`;
+      rb.style.width = `${bw * state.scale}px`;
+      rb.style.height = `${bh * state.scale}px`;
+      lbl.textContent = `${bx}, ${by} · ${bw}×${bh}`;
+    }
+
+    async function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      rb.style.display = 'none';
+      if (bw >= 120 && bh >= 120) {
+        const defaultSig = state.inputs[0] ? state.inputs[0].id : '';
+        await openWindow({ x: bx, y: by, width: bw, height: bh, signalType: 'hdmi', signalId: defaultSig });
+      }
+    }
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+}
+
+function selectWindow(id) {
+  state.selectedId = id;
+  document.querySelectorAll('.wall-win').forEach(el => {
+    el.classList.toggle('selected', el.dataset.winId === id);
+  });
+  syncPropPanel();
+}
+
+function syncPropPanel() {
+  const win = state.windows.find(w => w.id === state.selectedId);
+  $('selWinId').textContent = win ? `#${win.id}` : '未选中';
+  const disabled = !win;
+  ['propX','propY','propW','propH','propSignal','propMode','applyPropBtn','fullWallBtn','topBtn','bottomBtn','delWinBtn'].forEach(id => {
+    $(id).disabled = disabled;
+  });
+  if (!win) return;
+  $('propX').value = win.x;
+  $('propY').value = win.y;
+  $('propW').value = win.width;
+  $('propH').value = win.height;
+  $('propMode').value = String(win.windowMode || 1);
+  $('propSignal').value = getWinSignalDisplay(win).value;
+}
+
+function renderScenes() {
+  const grid = $('sceneGrid');
+  grid.innerHTML = '';
+  for (let i = 1; i <= 6; i++) {
+    const existing = state.scenes.find(s => Number(s.id) === i);
+    const item = document.createElement('div');
+    item.className = 'scene-item';
+    item.innerHTML = `
+      <div class="s-name">${existing ? existing.name : `场景 ${i}`}</div>
+      <div class="s-btns">
+        <button class="btn sm primary" data-call="${i}">调用</button>
+        <button class="btn sm" data-save="${i}">保存</button>
+      </div>
+    `;
+    item.querySelector(`[data-call="${i}"]`).onclick = async () => {
+      const r = await api(`/api/scenes/${i}/activate`, { method: 'POST', body: '{}' });
+      toast(r.ok ? `已切换到场景 ${i}` : `切换场景失败`);
+      await loadState();
+    };
+    item.querySelector(`[data-save="${i}"]`).onclick = async () => {
+      const r = await api(`/api/scenes/${i}/save`, { method: 'POST', body: JSON.stringify({ name: `场景${i}` }) });
+      toast(r.ok ? `当前布局已保存到场景 ${i}` : `保存场景失败`);
+      await loadState();
+    };
+    grid.appendChild(item);
+  }
+}
+
+async function openWindow({ x, y, width, height, signalType = 'hdmi', signalId = '' }) {
+  const r = await api('/api/windows', {
+    method: 'POST',
+    body: JSON.stringify({ x, y, width, height, windowMode: 1, signalType, signalId }),
+  });
+  if (r.ok) {
+    state.selectedId = r.windowId || null;
+    toast(`已开窗 #${r.windowId || ''}`);
+    await loadState();
+  } else {
+    toast('开窗失败: ' + (r.error || '未知错误'));
+  }
+}
+
+async function updateWindowRect(id, x, y, width, height, windowMode = 1) {
+  const r = await api(`/api/windows/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ x, y, width, height, windowMode }),
+  });
+  toast(r.ok ? `窗口 #${id} 已更新` : '更新窗口失败');
+  await loadState();
+}
+
+async function bindSignal(id, signalType, signalId) {
+  if (!signalId) return;
+  const r = await api(`/api/windows/${id}/signal`, {
+    method: 'PUT',
+    body: JSON.stringify({ subId: '1', signalType, signalId }),
+  });
+  toast(r.ok ? `窗口 #${id} 已切换信号源` : '切换信号源失败');
+  await loadState();
+}
+
+async function zOrder(id, action) {
+  const r = await api(`/api/windows/${id}/${action}`, { method: 'PUT', body: '{}' });
+  toast(r.ok ? `窗口 #${id} 已${action === 'top' ? '置顶' : '置底'}` : '调整图层失败');
+  await loadState();
+}
+
+async function deleteWindow(id) {
+  const r = await api(`/api/windows/${id}`, { method: 'DELETE' });
+  if (r.ok && state.selectedId === id) state.selectedId = null;
+  toast(r.ok ? `窗口 #${id} 已关闭` : '关窗失败');
+  await loadState();
+}
+
+async function loadState() {
+  try {
+    const data = await api('/api/state');
+    if (!data.ok) throw new Error(data.error || '无法连接设备');
+    state.config = data.config;
+    state.localIp = data.localIp || '192.0.0.100';
+    state.device = data.device;
+    state.walls = data.walls || [];
+    state.wall = data.wall || { id: '1', name: '电视墙1', outputs: [] };
+    state.windows = data.windows || [];
+    state.inputs = data.inputs || [];
+    state.streams = data.streams || [];
+    state.scenes = data.scenes || [];
+
+    $('statusDot').className = 'dot online';
+    $('deviceBadge').textContent = `${data.device.model || 'Hikvision'} · ${data.config.host}`;
+
+    const ws = $('wallSelect');
+    ws.innerHTML = state.walls.map(w => `<option value="${w.id}" ${w.id === state.wall.id ? 'selected' : ''}>${w.name} (ID:${w.id})</option>`).join('');
+
+    if (state.selectedId && !state.windows.some(w => w.id === state.selectedId)) {
+      state.selectedId = state.windows[0] ? state.windows[0].id : null;
+    } else if (!state.selectedId && state.windows[0]) {
+      state.selectedId = state.windows[0].id;
+    }
+
+    renderSignals();
+    renderWall();
+    renderScenes();
+  } catch (err) {
+    $('statusDot').className = 'dot offline';
+    $('deviceBadge').textContent = '连接失败';
+    toast(err.message);
+  }
+}
+
+// Left video drop zone
+const dz = $('videoDropZone');
+dz.onclick = () => $('videoFileInput').click();
+$('videoFileInput').onchange = async (e) => {
+  if (e.target.files && e.target.files[0]) {
+    await uploadVideoFile(e.target.files[0]);
+    e.target.value = '';
+  }
+};
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dz.classList.remove('over');
+  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+    await uploadVideoFile(e.dataTransfer.files[0]);
+  }
+});
+
+// Simulated streams
+$('simBarsBtn').onclick = async () => {
+  toast('正在启动模拟彩条 RTSP 流...');
+  const r = await api('/api/sim/start', { method: 'POST', body: JSON.stringify({ preset: 'bars' }) });
+  toast(r.ok ? `模拟彩条流已就绪，可拖拽上墙` : ('启动失败: ' + (r.error || '')));
+  await loadState();
+};
+$('simTestBtn').onclick = async () => {
+  toast('正在启动模拟动态 RTSP 流...');
+  const r = await api('/api/sim/start', { method: 'POST', body: JSON.stringify({ preset: 'testsrc' }) });
+  toast(r.ok ? `模拟动态流已就绪，可拖拽上墙` : ('启动失败: ' + (r.error || '')));
+  await loadState();
+};
+
+// Add RTSP modal
+$('addRtspBtn').onclick = () => {
+  $('rtspName').value = '';
+  $('rtspUrl').value = `rtsp://${state.localIp}:8554/`;
+  $('rtspModal').classList.add('show');
+};
+$('rtspCancel').onclick = () => $('rtspModal').classList.remove('show');
+$('rtspSave').onclick = async () => {
+  const r = await api('/api/streams', {
+    method: 'POST',
+    body: JSON.stringify({ name: $('rtspName').value, url: $('rtspUrl').value }),
+  });
+  $('rtspModal').classList.remove('show');
+  toast(r.ok ? '已添加 RTSP 信号源' : ('添加失败: ' + (r.error || '')));
+  await loadState();
+};
+
+// Standard toolbar & property bindings
+$('refreshBtn').onclick = loadState;
+$('snapBtn').onclick = () => {
+  state.snap = !state.snap;
+  $('snapBtn').classList.toggle('active', state.snap);
+  $('snapBtn').textContent = `磁吸对齐: ${state.snap ? '开' : '关'}`;
+};
+$('clearBtn').onclick = async () => {
+  if (!confirm(`确定要关闭电视墙上的全部 ${state.windows.length} 个窗口吗？`)) return;
+  const r = await api('/api/windows', { method: 'DELETE' });
+  if (r.ok) {
+    state.selectedId = null;
+    toast(`已清空 ${r.deleted} 个窗口`);
+    await loadState();
+  }
+};
+$('wallSelect').onchange = async (e) => {
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ wallId: e.target.value }) });
+  state.selectedId = null;
+  await loadState();
+};
+$('applyPropBtn').onclick = async () => {
+  if (!state.selectedId) return;
+  await updateWindowRect(
+    state.selectedId,
+    Number($('propX').value),
+    Number($('propY').value),
+    Number($('propW').value),
+    Number($('propH').value),
+    Number($('propMode').value)
+  );
+};
+$('propSignal').onchange = async (e) => {
+  if (!state.selectedId || !e.target.value) return;
+  const [t, id] = e.target.value.split(':');
+  await bindSignal(state.selectedId, t, id);
+};
+$('propMode').onchange = async () => {
+  if (!state.selectedId) return;
+  $('applyPropBtn').click();
+};
+$('fullWallBtn').onclick = async () => {
+  if (!state.selectedId) return;
+  await updateWindowRect(state.selectedId, 0, 0, state.logicalW, state.logicalH, Number($('propMode').value));
+};
+$('topBtn').onclick = () => state.selectedId && zOrder(state.selectedId, 'top');
+$('bottomBtn').onclick = () => state.selectedId && zOrder(state.selectedId, 'bottom');
+$('delWinBtn').onclick = () => state.selectedId && deleteWindow(state.selectedId);
+$('clearLogBtn').onclick = () => { $('logBox').innerHTML = ''; };
+
+// Config modal
+$('cfgBtn').onclick = () => {
+  if (state.config) {
+    $('cfgHost').value = state.config.host || '';
+    $('cfgPort').value = state.config.port || 80;
+    $('cfgUser').value = state.config.username || '';
+    $('cfgPass').value = state.config.password || '';
+  }
+  $('cfgModal').classList.add('show');
+};
+$('cfgCancel').onclick = () => $('cfgModal').classList.remove('show');
+$('cfgSave').onclick = async () => {
+  await api('/api/config', {
+    method: 'POST',
+    body: JSON.stringify({
+      host: $('cfgHost').value,
+      port: Number($('cfgPort').value || 80),
+      username: $('cfgUser').value,
+      password: $('cfgPass').value,
+    }),
+  });
+  $('cfgModal').classList.remove('show');
+  await loadState();
+};
+
+window.addEventListener('resize', () => renderWall());
+initCanvasInteractions();
+loadState();
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+rtsp: yes
+rtspAddress: :8554
+rtspTransports: [tcp, udp]
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+api: no
+metrics: no
+pprof: no
+
+paths:
+  all_others:
