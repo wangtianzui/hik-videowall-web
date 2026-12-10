@@ -19,7 +19,19 @@
 
 ## 快速启动
 
-### 1. 启动 Web 控制台（零第三方依赖，仅需 Python 3）
+### 1. 启动 PyQt6 原生桌面中控台（推荐）
+
+桌面版包含独立封装的 [isapi_client.py](isapi_client.py) 与原生 Qt6 图形界面 [desktop_app.py](desktop_app.py)，支持自动读取 `/ISAPI/DisplayDev/Video/outputs/channels` 还原真实 LED 物理像素分辨率（如 `9120×2970`）、拖拽信号上墙/换源、空白处拉框开窗、8 方向缩放、右键菜单、场景预案与实时 ISAPI 日志。
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install PyQt6
+HIK_HOST=192.0.0.64 HIK_USER=admin HIK_PASS=你的密码 .venv/bin/python desktop_app.py
+```
+
+*(也可不传环境变量，直接 `.venv/bin/python desktop_app.py` 启动后在顶部工具栏输入 IP/密码点击「连接 / 刷新」。)*
+
+### 2. 启动 Web 控制台（零第三方依赖，仅需 Python 3）
 
 ```bash
 HIK_HOST=192.0.0.64 HIK_USER=admin HIK_PASS=你的密码 python3 server.py
@@ -27,7 +39,7 @@ HIK_HOST=192.0.0.64 HIK_USER=admin HIK_PASS=你的密码 python3 server.py
 
 浏览器打开 `http://127.0.0.1:8765`（也可启动后直接在页面右上角「设备配置」里修改 IP / 账号 / 密码）。
 
-### 2. 如需使用本地视频 / 模拟流推 RTSP（可选）
+### 3. 如需使用本地视频 / 模拟流推 RTSP（可选）
 
 安装并启动 `mediamtx`（以及 `ffmpeg`）：
 
